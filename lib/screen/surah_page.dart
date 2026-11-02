@@ -1,5 +1,5 @@
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:quran_app/Api/model_class.dart';
 import 'package:quran_app/Api/surah_api.dart';
 import 'package:quran_app/Widget/audio_player_sheet.dart';
@@ -22,27 +22,57 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
 
   late Future<List<Reciter>> _surahsFuture;
 
+  final TextEditingController _searchController = TextEditingController();
+  List<Reciter> _allSurahs = [];
+  List<Reciter> _filteredSurahs = [];
+
   @override
   void initState() {
     super.initState();
     _surahsFuture = SurahApi().fetch();
   }
 
+  void _filterSurahs(String query) {
+    setState(() {
+      if (query.isEmpty) {
+        _filteredSurahs = _allSurahs;
+      } else {
+        _filteredSurahs = _allSurahs.where((surah) {
+          final englishName = surah.name.toLowerCase();
+          final arabicName = surah.nameArabic;
+          final surahNumber = surah.id.toString();
+          final input = query.toLowerCase().trim();
+
+          return englishName.contains(input) ||
+              arabicName.contains(input) ||
+              surahNumber == input;
+        }).toList();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: Color(0xFFE5B863),
+        toolbarHeight: 50.h,
+        backgroundColor: primaryGold,
         title: Text(
-          'Back to Prevoius page',
+          'Back to previous page',
           style: TextStyle(
             color: Colors.black,
-            fontSize: 16.sp,
+            fontSize: 20.sp,
             fontWeight: .bold,
           ),
         ),
       ),
+      backgroundColor: bgColor,
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -53,11 +83,7 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
 
               Text(
                 'Assalamu Alaikum',
-                style: TextStyle(
-                  color: textMuted,
-                  fontSize: 14.sp,
-                  fontWeight: FontWeight.w400,
-                ),
+                style: TextStyle(color: textMuted, fontSize: 14.sp),
               ),
               SizedBox(height: 2.h),
               Text(
@@ -71,11 +97,27 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
               SizedBox(height: 16.h),
 
               TextField(
+                controller: _searchController,
+                onChanged: _filterSurahs,
                 style: TextStyle(color: Colors.white, fontSize: 14.sp),
                 decoration: InputDecoration(
-                  hintText: 'Search surah',
+                  hintText: 'Search surah by name or number...',
                   hintStyle: TextStyle(color: textMuted, fontSize: 14.sp),
                   prefixIcon: Icon(Icons.search, color: textMuted, size: 20.sp),
+
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: Icon(
+                            Icons.clear,
+                            color: textMuted,
+                            size: 18.sp,
+                          ),
+                          onPressed: () {
+                            _searchController.clear();
+                            _filterSurahs('');
+                          },
+                        )
+                      : null,
                   filled: true,
                   fillColor: cardBg,
                   contentPadding: EdgeInsets.symmetric(vertical: 12.h),
@@ -85,8 +127,7 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
                   ),
                 ),
               ),
-
-              SizedBox(height: 20.h),
+              SizedBox(height: 16.h),
 
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -100,7 +141,7 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
                     ),
                   ),
                   Text(
-                    '114 surahs',
+                    '${_filteredSurahs.length} surahs',
                     style: TextStyle(color: textMuted, fontSize: 12.sp),
                   ),
                 ],
@@ -131,20 +172,31 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
                       );
                     }
 
-                    final items = snapshot.data!;
+                    if (_allSurahs.isEmpty) {
+                      _allSurahs = snapshot.data!;
+                      _filteredSurahs = _allSurahs;
+                    }
+
+                    if (_filteredSurahs.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'No matching Surah found',
+                          style: TextStyle(color: textMuted),
+                        ),
+                      );
+                    }
 
                     return ListView.builder(
                       physics: const BouncingScrollPhysics(),
-                      itemCount: items.length,
+                      itemCount: _filteredSurahs.length,
                       itemBuilder: (context, index) {
-                        final item = items[index];
-                        final surahId = item.id > 0 ? item.id : index + 1;
+                        final item = _filteredSurahs[index];
 
                         return SurahTileWidget(
                           item: item,
                           index: index,
                           onTap: () {
-                            AudioPlayerSheet.show(context, surahId);
+                            AudioPlayerSheet.show(context, item.id);
                           },
                         );
                       },
