@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:quran_app/Api/surah_audio%20service.dart';
+import 'package:quran_app/Widget/progress_bar.dart';
+import 'package:quran_app/Widget/toggle_btn.dart';
 import 'package:video_player/video_player.dart';
 import 'package:quran_app/Api/model_class.dart';
 
@@ -18,8 +20,7 @@ class SurahAudioPlayerPage extends StatefulWidget {
 
 class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
   late AudioPlayer _audioPlayer;
-  late VideoPlayerController _videoController;
-  StreamSubscription<PlayerState>? _playerStateSubscription;
+  VideoPlayerController? _videoController;
 
   bool _isPlaying = false;
   bool _isLoading = true;
@@ -32,71 +33,73 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
   void initState() {
     super.initState();
     _audioPlayer = AudioPlayer();
-
-    _videoController = VideoPlayerController.asset('assets/video/video.mp4')
-      ..setLooping(true)
-      ..setVolume(0.0);
-
-    _playerStateSubscription = _audioPlayer.playerStateStream.listen((state) {
-      if (mounted) {
-        setState(() {
-          _isPlaying = state.playing;
-
-          if (state.processingState == ProcessingState.loading ||
-              state.processingState == ProcessingState.buffering) {
-            _isLoading = true;
-          } else {
-            _isLoading = false;
-          }
-
-          if (state.processingState == ProcessingState.completed) {
-            _isPlaying = false;
-            _audioPlayer.seek(Duration.zero);
-            _audioPlayer.pause();
-            _videoController.pause();
-          }
-        });
-      }
-    });
-
-    _initAndFetch();
+    _setupVideo();
+    _initAudioAndFetch();
   }
 
-  Future<void> _initAndFetch() async {
+  Future<void> _setupVideo() async {
     try {
-      await _videoController.initialize();
+      _videoController = VideoPlayerController.asset('assets/video/video.mp4');
+      await _videoController!.initialize();
+      _videoController!.setLooping(true);
+      _videoController!.setVolume(0.0);
+      if (mounted) {
+        setState(() {});
+        _videoController!.play();
+      }
+    } catch (e) {
+      debugPrint("Video Error: $e");
+    }
+  }
 
+  Future<void> _initAudioAndFetch() async {
+    try {
       final Reciter data = await SurahAudioService().fetch(
         endPoint: '${widget.surahNumber}',
       );
 
       _reciterData = data;
-      final String targetAudioUrl = data.audioUrl;
+      if (data.audioUrl.isNotEmpty) {
+        await _audioPlayer.setUrl(data.audioUrl);
 
-      if (mounted) setState(() {});
+        _audioPlayer.playerStateStream.listen((state) {
+          if (mounted) {
+            setState(() {
+              _isPlaying = state.playing;
+              _isLoading =
+                  (state.processingState == ProcessingState.loading ||
+                  state.processingState == ProcessingState.buffering);
 
-      if (targetAudioUrl.isNotEmpty) {
-        await _audioPlayer.setUrl(targetAudioUrl);
+              if (state.processingState == ProcessingState.completed) {
+                _isPlaying = false;
+                _audioPlayer.seek(Duration.zero);
+                _audioPlayer.pause();
+                _videoController?.pause();
+              }
+            });
+          }
+        });
+
         await _audioPlayer.play();
-        _videoController.play();
       } else {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage =
-                'Audio URL not found for Surah ${widget.surahNumber}';
-          });
-        }
+        if (mounted) setState(() => _errorMessage = 'Audio URL not found');
       }
     } catch (e) {
-      debugPrint('Error: $e');
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Failed to load player: $e';
-        });
-      }
+      if (mounted) setState(() => _errorMessage = 'Failed to load audio');
     }
+  }
+
+  void _togglePlayPause() {
+    if (_audioPlayer.playing) {
+      _audioPlayer.pause();
+      _videoController?.pause();
+    } else {
+      _audioPlayer.play();
+      _videoController?.play();
+    }
+    setState(() {
+      _isPlaying = !_isPlaying;
+    });
   }
 
   void _rewind10() async {
@@ -110,20 +113,9 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
     await _audioPlayer.seek(pos > total ? total : pos);
   }
 
-  void _togglePlayPause() {
-    if (_audioPlayer.playing) {
-      _audioPlayer.pause();
-      _videoController.pause();
-    } else {
-      _audioPlayer.play();
-      _videoController.play();
-    }
-  }
-
   @override
   void dispose() {
-    _playerStateSubscription?.cancel();
-    _videoController.dispose();
+    _videoController?.dispose();
     _audioPlayer.stop();
     _audioPlayer.dispose();
     super.dispose();
@@ -132,29 +124,33 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: const Color(0xFF0D1E19),
       body: Stack(
         children: [
-          if (_videoController.value.isInitialized)
+          // 1. Video Layer
+          if (_videoController?.value.isInitialized ?? false)
             SizedBox.expand(
               child: FittedBox(
                 fit: BoxFit.cover,
                 child: SizedBox(
-                  width: _videoController.value.size.width,
-                  height: _videoController.value.size.height,
-                  child: VideoPlayer(_videoController),
+                  width: _videoController!.value.size.width,
+                  height: _videoController!.value.size.height,
+                  child: VideoPlayer(_videoController!),
                 ),
               ),
             ),
 
-          Container(color: Colors.black.withValues(alpha: 0.5)),
+          // 2. Overlay
+          Container(color: Colors.black.withValues(alpha: 0.50)),
 
+          // 3. UI Controls
           SafeArea(
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  // App Bar
                   Row(
                     children: [
                       IconButton(
@@ -175,6 +171,7 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
                     ],
                   ),
 
+                  // Surah Title
                   if (_reciterData != null)
                     Column(
                       children: [
@@ -185,7 +182,6 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
                             fontSize: 26.sp,
                             fontWeight: FontWeight.bold,
                           ),
-                          textAlign: TextAlign.center,
                         ),
                         SizedBox(height: 8.h),
                         Text(
@@ -199,58 +195,31 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
                       ],
                     ),
 
-                 
-                  if (_isLoading)
-                    const CircularProgressIndicator(color: primaryGold)
-                  else if (_errorMessage.isNotEmpty)
-                    Text(
-                      _errorMessage,
-                      style: TextStyle(
-                        color: Colors.redAccent,
-                        fontSize: 14.sp,
-                      ),
-                    )
-                  else
-                    Padding(
-                      padding: EdgeInsets.only(bottom: 30.h),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            onPressed: _rewind10,
-                            iconSize: 40.sp,
-                            icon: const Icon(
-                              Icons.replay_10_rounded,
-                              color: primaryGold,
-                            ),
-                          ),
-                          SizedBox(width: 24.w),
-                          GestureDetector(
-                            onTap: _togglePlayPause,
-                            child: CircleAvatar(
-                              radius: 36.r,
-                              backgroundColor: primaryGold,
-                              child: Icon(
-                                _isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                color: Colors.black,
-                                size: 44.sp,
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: 24.w),
-                          IconButton(
-                            onPressed: _forward10,
-                            iconSize: 40.sp,
-                            icon: const Icon(
-                              Icons.forward_10_rounded,
-                              color: primaryGold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  // Bottom Controls Section
+                  Column(
+                    children: [
+                      if (_errorMessage.isNotEmpty)
+                        Text(
+                          _errorMessage,
+                          style: const TextStyle(color: Colors.redAccent),
+                        )
+                      else ...[
+                        SurahProgressSlider(
+                          audioPlayer: _audioPlayer,
+                          primaryGold: primaryGold,
+                        ),
+                        SizedBox(height: 12.h),
+                        SurahPlayerControls(
+                          isPlaying: _isPlaying,
+                          isLoading: _isLoading,
+                          primaryGold: primaryGold,
+                          onPlayPause: _togglePlayPause,
+                          onRewind: _rewind10,
+                          onForward: _forward10,
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
