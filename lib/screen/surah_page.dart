@@ -196,7 +196,13 @@ class _QuranHomeScreenState extends State<QuranHomeScreen> {
                           item: item,
                           index: index,
                           onTap: () {
-                            AudioPlayerSheet.show(context, item.id);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    SurahAudioPlayerPage(surahNumber: item.id),
+                              ),
+                            );
                           },
                         );
                       },

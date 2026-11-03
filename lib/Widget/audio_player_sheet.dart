@@ -3,33 +3,22 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:quran_app/Api/model_class.dart';
 import 'package:quran_app/Api/surah_audio%20service.dart';
+import 'package:video_player/video_player.dart';
+import 'package:quran_app/Api/model_class.dart';
 
-class AudioPlayerSheet extends StatefulWidget {
+class SurahAudioPlayerPage extends StatefulWidget {
   final int surahNumber;
 
-  const AudioPlayerSheet({super.key, required this.surahNumber});
-
-  static void show(BuildContext context, int surahNumber) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF132822),
-      isScrollControlled: true,
-      useRootNavigator: true,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
-      ),
-      builder: (context) => AudioPlayerSheet(surahNumber: surahNumber),
-    );
-  }
+  const SurahAudioPlayerPage({super.key, required this.surahNumber});
 
   @override
-  State<AudioPlayerSheet> createState() => _AudioPlayerSheetState();
+  State<SurahAudioPlayerPage> createState() => _SurahAudioPlayerPageState();
 }
 
-class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
+class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
   late AudioPlayer _audioPlayer;
+  late VideoPlayerController _videoController;
   StreamSubscription<PlayerState>? _playerStateSubscription;
 
   bool _isPlaying = false;
@@ -38,12 +27,15 @@ class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
   String _errorMessage = '';
 
   static const Color primaryGold = Color(0xFFE5B863);
-  static const Color textMuted = Color(0xFFA3B3AC);
 
   @override
   void initState() {
     super.initState();
     _audioPlayer = AudioPlayer();
+
+    _videoController = VideoPlayerController.asset('assets/videos/video.mp4')
+      ..setLooping(true)
+      ..setVolume(0.0);
 
     _playerStateSubscription = _audioPlayer.playerStateStream.listen((state) {
       if (mounted) {
@@ -57,11 +49,11 @@ class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
             _isLoading = false;
           }
 
-          // Audio Finish State Reset
           if (state.processingState == ProcessingState.completed) {
             _isPlaying = false;
             _audioPlayer.seek(Duration.zero);
             _audioPlayer.pause();
+            _videoController.pause();
           }
         });
       }
@@ -72,7 +64,7 @@ class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
 
   Future<void> _initAndFetch() async {
     try {
-      debugPrint('Fetching Audio API for Surah: ${widget.surahNumber}');
+      await _videoController.initialize();
 
       final Reciter data = await SurahAudioService().fetch(
         endPoint: '${widget.surahNumber}',
@@ -86,6 +78,7 @@ class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
       if (targetAudioUrl.isNotEmpty) {
         await _audioPlayer.setUrl(targetAudioUrl);
         await _audioPlayer.play();
+        _videoController.play();
       } else {
         if (mounted) {
           setState(() {
@@ -96,11 +89,11 @@ class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
         }
       }
     } catch (e) {
-      debugPrint('Audio Error: $e');
+      debugPrint('Error: $e');
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Failed to load audio: $e';
+          _errorMessage = 'Failed to load player: $e';
         });
       }
     }
@@ -120,14 +113,17 @@ class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
   void _togglePlayPause() {
     if (_audioPlayer.playing) {
       _audioPlayer.pause();
+      _videoController.pause();
     } else {
       _audioPlayer.play();
+      _videoController.play();
     }
   }
 
   @override
   void dispose() {
     _playerStateSubscription?.cancel();
+    _videoController.dispose();
     _audioPlayer.stop();
     _audioPlayer.dispose();
     super.dispose();
@@ -135,95 +131,130 @@ class _AudioPlayerSheetState extends State<AudioPlayerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 20.h),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
         children: [
-          Container(
-            width: 40.w,
-            height: 4.h,
-            decoration: BoxDecoration(
-              color: textMuted.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(2.r),
-            ),
-          ),
-          SizedBox(height: 20.h),
-
-          Text(
-            _reciterData?.name.isNotEmpty == true
-                ? _reciterData!.name
-                : 'Surah ${widget.surahNumber}',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 20.sp,
-              fontWeight: FontWeight.bold,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          if (_reciterData?.nameArabic.isNotEmpty == true) ...[
-            SizedBox(height: 4.h),
-            Text(
-              _reciterData!.nameArabic,
-              style: TextStyle(
-                color: primaryGold,
-                fontSize: 22.sp,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-          SizedBox(height: 24.h),
-
-          if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.all(16.0),
-              child: CircularProgressIndicator(color: primaryGold),
-            )
-          else if (_errorMessage.isNotEmpty)
-            Padding(
-              padding: EdgeInsets.all(12.0.r),
-              child: Text(
-                _errorMessage,
-                style: TextStyle(color: Colors.redAccent, fontSize: 13.sp),
-                textAlign: TextAlign.center,
-              ),
-            )
-          else
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  onPressed: _rewind10,
-                  iconSize: 36.sp,
-                  icon: const Icon(Icons.replay_10_rounded, color: primaryGold),
+          if (_videoController.value.isInitialized)
+            SizedBox.expand(
+              child: FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  width: _videoController.value.size.width,
+                  height: _videoController.value.size.height,
+                  child: VideoPlayer(_videoController),
                 ),
-                SizedBox(width: 20.w),
-                GestureDetector(
-                  onTap: _togglePlayPause,
-                  child: CircleAvatar(
-                    radius: 32.r,
-                    backgroundColor: primaryGold,
-                    child: Icon(
-                      _isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      color: Colors.black,
-                      size: 40.sp,
+              ),
+            ),
+
+          Container(color: Colors.black.withValues(alpha: 0.5)),
+
+          SafeArea(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(
+                          Icons.arrow_back_ios,
+                          color: Colors.white,
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                      Text(
+                        'Now Playing',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18.sp,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  if (_reciterData != null)
+                    Column(
+                      children: [
+                        Text(
+                          _reciterData!.name,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 26.sp,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        SizedBox(height: 8.h),
+                        Text(
+                          _reciterData!.nameArabic,
+                          style: TextStyle(
+                            color: primaryGold,
+                            fontSize: 28.sp,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ),
-                SizedBox(width: 20.w),
-                IconButton(
-                  onPressed: _forward10,
-                  iconSize: 36.sp,
-                  icon: const Icon(
-                    Icons.forward_10_rounded,
-                    color: primaryGold,
-                  ),
-                ),
-              ],
+
+                 
+                  if (_isLoading)
+                    const CircularProgressIndicator(color: primaryGold)
+                  else if (_errorMessage.isNotEmpty)
+                    Text(
+                      _errorMessage,
+                      style: TextStyle(
+                        color: Colors.redAccent,
+                        fontSize: 14.sp,
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: EdgeInsets.only(bottom: 30.h),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            onPressed: _rewind10,
+                            iconSize: 40.sp,
+                            icon: const Icon(
+                              Icons.replay_10_rounded,
+                              color: primaryGold,
+                            ),
+                          ),
+                          SizedBox(width: 24.w),
+                          GestureDetector(
+                            onTap: _togglePlayPause,
+                            child: CircleAvatar(
+                              radius: 36.r,
+                              backgroundColor: primaryGold,
+                              child: Icon(
+                                _isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: Colors.black,
+                                size: 44.sp,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 24.w),
+                          IconButton(
+                            onPressed: _forward10,
+                            iconSize: 40.sp,
+                            icon: const Icon(
+                              Icons.forward_10_rounded,
+                              color: primaryGold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
-          SizedBox(height: 20.h),
+          ),
         ],
       ),
     );
