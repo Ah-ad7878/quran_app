@@ -1,5 +1,4 @@
 import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:just_audio/just_audio.dart';
@@ -21,6 +20,7 @@ class SurahAudioPlayerPage extends StatefulWidget {
 class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
   late AudioPlayer _audioPlayer;
   VideoPlayerController? _videoController;
+  StreamSubscription<PlayerState>? _playerStateSubscription;
 
   bool _isPlaying = false;
   bool _isLoading = true;
@@ -41,8 +41,8 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
     try {
       _videoController = VideoPlayerController.asset('assets/video/video.mp4');
       await _videoController!.initialize();
-      _videoController!.setLooping(true);
-      _videoController!.setVolume(0.0);
+      await _videoController!.setLooping(true);
+      await _videoController!.setVolume(0.0);
       if (mounted) {
         setState(() {});
         _videoController!.play();
@@ -62,7 +62,9 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
       if (data.audioUrl.isNotEmpty) {
         await _audioPlayer.setUrl(data.audioUrl);
 
-        _audioPlayer.playerStateStream.listen((state) {
+        _playerStateSubscription = _audioPlayer.playerStateStream.listen((
+          state,
+        ) {
           if (mounted) {
             setState(() {
               _isPlaying = state.playing;
@@ -70,10 +72,12 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
                   (state.processingState == ProcessingState.loading ||
                   state.processingState == ProcessingState.buffering);
 
+              // Jab audio completed ho jaye tab reset karein
               if (state.processingState == ProcessingState.completed) {
                 _isPlaying = false;
                 _audioPlayer.seek(Duration.zero);
                 _audioPlayer.pause();
+                _videoController?.seekTo(Duration.zero);
                 _videoController?.pause();
               }
             });
@@ -81,11 +85,22 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
         });
 
         await _audioPlayer.play();
+        _videoController?.play();
       } else {
-        if (mounted) setState(() => _errorMessage = 'Audio URL not found');
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _errorMessage = 'Audio URL not found';
+          });
+        }
       }
     } catch (e) {
-      if (mounted) setState(() => _errorMessage = 'Failed to load audio');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Failed to load audio';
+        });
+      }
     }
   }
 
@@ -97,9 +112,6 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
       _audioPlayer.play();
       _videoController?.play();
     }
-    setState(() {
-      _isPlaying = !_isPlaying;
-    });
   }
 
   void _rewind10() async {
@@ -115,6 +127,7 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
 
   @override
   void dispose() {
+    _playerStateSubscription?.cancel();
     _videoController?.dispose();
     _audioPlayer.stop();
     _audioPlayer.dispose();
@@ -182,6 +195,7 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
                             fontSize: 26.sp,
                             fontWeight: FontWeight.bold,
                           ),
+                          textAlign: TextAlign.center,
                         ),
                         SizedBox(height: 8.h),
                         Text(
