@@ -33,7 +33,7 @@ class _SurahAudioPlayerPageState extends State<SurahAudioPlayerPage> {
     super.initState();
     _audioPlayer = AudioPlayer();
 
-    _videoController = VideoPlayerController.asset('assets/videos/video.mp4')
+    _videoController = VideoPlayerController.asset('assets/video/video.mp4')
       ..setLooping(true)
       ..setVolume(0.0);
 
